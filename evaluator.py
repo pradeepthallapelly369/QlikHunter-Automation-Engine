@@ -1,88 +1,229 @@
 import os
 import json
-from groq import Groq
+import requests
 from pydantic import BaseModel
-from typing import Optional
-
-# Setup Groq client
-# This expects GROQ_API_KEY to be present in the environment
-client = Groq()
 
 class EvalResult(BaseModel):
     is_match: bool
     reason: str
 
+# ── Groq lazy client ─────────────────────────────────────────────────────────
+_groq_client = None
+def get_groq_client():
+    global _groq_client
+    if _groq_client is None:
+        from groq import Groq
+        _groq_client = Groq()
+    return _groq_client
+
+# ── OpenRouter free model discovery ─────────────────────────────────────────
+_free_models_cache = None
+def get_free_openrouter_models():
+    global _free_models_cache
+    if _free_models_cache is not None:
+        return _free_models_cache
+    api_key = os.environ.get("OPENROUTER_API_KEY")
+    if not api_key:
+        return []
+    try:
+        headers = {"Authorization": f"Bearer {api_key}"}
+        resp = requests.get("https://openrouter.ai/api/v1/models", headers=headers, timeout=10)
+        if resp.status_code == 200:
+            data = resp.json()
+            free_list = []
+            for m in data.get("data", []):
+                pricing = m.get("pricing", {})
+                if str(pricing.get("prompt")) == "0" and str(pricing.get("completion")) == "0":
+                    model_id = m.get("id", "")
+                    # Skip audio/image generation models
+                    if any(x in model_id.lower() for x in ["lyria", "clip", "imagen", "flux"]):
+                        continue
+                    free_list.append(model_id)
+
+            priority_prefixes = ["google", "meta-llama", "qwen", "mistralai", "nvidia"]
+            def priority_key(mid):
+                prefix = mid.split('/')[0]
+                try:
+                    return priority_prefixes.index(prefix)
+                except ValueError:
+                    return len(priority_prefixes)
+
+            free_list.sort(key=priority_key)
+            _free_models_cache = free_list
+            print(f"[Evaluator] Loaded {len(free_list)} free OpenRouter models.")
+            return free_list
+    except Exception as e:
+        print(f"[Evaluator] Warning: Failed to fetch free models from OpenRouter: {e}")
+    return []
+
+# ── Candidate profile (from CV) ──────────────────────────────────────────────
+CANDIDATE_PROFILE = """
+Candidate: Pradeep Thallapelly
+Location: Hyderabad, India
+Experience: 6+ years
+
+Core Skills:
+- Qlik Sense (Dashboard Design, Data Modeling, Set Analysis, QVD Creation, Security Rules, Performance Optimization, NPrinting, Ad-hoc Reporting, KPI Dashboards)
+- QlikView development
+- Power BI (migration target platform)
+- SQL, MS SQL Server, Oracle, Hadoop, Hive, Snowflake, Star Schema, Fact & Dimension Tables
+- Databricks, dbt (modular modeling, schema tests, data quality checks)
+- ETL/ELT Pipeline Design, Incremental Loads, Data Transformations, Data Warehousing
+- Data Migration & Reconciliation (AI-assisted)
+- Git, GitHub, VS Code, JIRA, Confluence, Agile (Scrum/Kanban)
+- Stakeholder Management, BRD & FRS Documentation
+
+Certifications:
+- Qlik Sense Data Architect Qualification (2025)
+- Qlik Sense Business Analyst Qualification (2025)
+- Databricks Fundamentals
+- Generative AI Fundamentals
+- AI Agent Fundamentals
+
+Job Requirements (must meet AT LEAST ONE):
+1. Fully Remote (Work From Home / Work From Anywhere) — with pay in USD, GBP, EUR, AUD, CAD (NOT India-local INR salary only)
+2. Offers Visa Sponsorship to relocate internationally
+
+Compensation Target: $60K–$120K USD equivalent per year
+"""
+
+# ── LLM evaluation via OpenRouter ───────────────────────────────────────────
+def evaluate_via_openrouter(prompt: str) -> EvalResult:
+    api_key = os.environ.get("OPENROUTER_API_KEY")
+    if not api_key:
+        raise ValueError("OPENROUTER_API_KEY not set")
+
+    models = get_free_openrouter_models()
+    fallback = [
+        "google/gemma-3-27b-it:free",
+        "meta-llama/llama-3.3-70b-instruct:free",
+        "qwen/qwen-2.5-72b-instruct:free",
+    ]
+    models_to_try = models if models else fallback
+
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://github.com/santifer/career-ops",
+        "X-Title": "QlikHunter",
+    }
+
+    last_error = None
+    for model in models_to_try:
+        payload = {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.0,
+            "response_format": {"type": "json_object"}
+        }
+        try:
+            resp = requests.post(
+                "https://openrouter.ai/api/v1/chat/completions",
+                headers=headers, json=payload, timeout=20
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                choices = data.get("choices", [])
+                if choices and isinstance(choices, list):
+                    content = choices[0].get("message", {}).get("content", "")
+                    if content:
+                        parsed = json.loads(content)
+                        return EvalResult(
+                            is_match=parsed.get("is_match", False),
+                            reason=parsed.get("reason", "No reason parsed.")
+                        )
+            elif resp.status_code in (429, 503):
+                last_error = f"HTTP {resp.status_code} rate limit"
+                continue
+            else:
+                last_error = f"HTTP {resp.status_code}"
+        except Exception as e:
+            last_error = str(e)
+
+    raise RuntimeError(f"All OpenRouter models failed. Last: {last_error}")
+
+# ── Main evaluator ────────────────────────────────────────────────────────────
 def evaluate_job(job_dict) -> EvalResult:
     """
-    Evaluates whether a job meets the criteria:
-    - Qlik Developer
-    - Remote (allowing work from India or worldwide) OR Visa Sponsorship
-    - Payment in Foreign Currency (not localized INR only)
+    Evaluates whether a job matches Pradeep's profile and criteria.
+    Uses OpenRouter (free) first, falls back to Groq.
     """
     if not job_dict.get("description"):
-        return EvalResult(is_match=False, reason="No description provided.")
-        
-    title = job_dict.get("title", "")
-    company = job_dict.get("company", "")
-    description = job_dict.get("description", "")
-    # Truncate to save tokens (first ~3000 chars is usually enough for requirements)
-    description = description[:3000] 
+        return EvalResult(is_match=False, reason="No description provided — cannot evaluate.")
 
-    prompt = f"""
-    You are an expert HR recruiter evaluating a job description for a highly skilled candidate.
-    
-    Candidate Profile:
-    - 6 years of experience as a Qlik Developer.
-    - Located in India.
-    
-    Candidate Requirements (Job MUST have at least one of these two):
-    1. Fully Remote and allows working from India, AND pays in foreign currency (USD, GBP, EUR, etc. - NOT a strictly localized India salary like '10 Lakhs'). 
-    2. Offers Visa Sponsorship to relocate to another country.
-    
-    Job Details:
-    Title: {title}
-    Company: {company}
-    Description: {description}
-    
-    Evaluate if this job is a strong match for the candidate based on these strict requirements.
-    
-    Respond in strict JSON with NO markdown formatting, using this schema:
-    {{"is_match": bool, "reason": "1-sentence explanation of why it passed or failed"}}
-    """
+    title       = job_dict.get("title", "")
+    company     = job_dict.get("company", "")
+    location    = job_dict.get("location", "")
+    description = job_dict.get("description", "")[:3500]
 
+    prompt = f"""You are an expert technical recruiter evaluating a job for a specific candidate.
+
+CANDIDATE PROFILE:
+{CANDIDATE_PROFILE}
+
+JOB POSTING:
+Title: {title}
+Company: {company}
+Location: {location}
+Description:
+{description}
+
+TASK:
+Evaluate if this job is a strong match for the candidate.
+
+A job PASSES if it meets at least one of:
+1. It is fully remote (work from home / work from anywhere / distributed team) AND pays in a foreign currency (USD/GBP/EUR/AUD/CAD). Reject if salary is India-local only (like "10-15 LPA" with no USD equivalent).
+2. It explicitly offers visa sponsorship or relocation assistance to another country.
+
+A job FAILS if:
+- It requires on-site presence in an office (not India-based remote)
+- It only pays in INR / local Indian salary with no foreign currency option
+- The candidate's Qlik/BI/Analytics/Data skills are clearly not relevant
+
+Respond ONLY in strict JSON, no markdown:
+{{"is_match": true/false, "reason": "One clear sentence explaining the decision."}}
+"""
+
+    # Try OpenRouter first
+    if os.environ.get("OPENROUTER_API_KEY"):
+        try:
+            return evaluate_via_openrouter(prompt)
+        except Exception as e:
+            print(f"   [Evaluator] OpenRouter failed: {e}. Trying Groq...")
+
+    # Groq fallback
     try:
+        client = get_groq_client()
         response = client.chat.completions.create(
-            model="llama-3.1-8b-instant", # Updated model name
-            messages=[
-                {"role": "user", "content": prompt}
-            ],
+            model="llama-3.1-8b-instant",
+            messages=[{"role": "user", "content": prompt}],
             temperature=0.0,
             response_format={"type": "json_object"}
         )
-        
         content = response.choices[0].message.content
         data = json.loads(content)
         return EvalResult(is_match=data.get("is_match", False), reason=data.get("reason", "No reason parsed."))
-        
     except Exception as e:
-        print(f"[Evaluator Error] Groq API failed for job '{title}': {e}")
-        return EvalResult(is_match=False, reason=f"API Error: {e}")
+        print(f"   [Evaluator Error] Groq also failed: {e}")
+        return EvalResult(is_match=False, reason=f"Both APIs failed: {e}")
 
 def filter_jobs(jobs_list):
-    """
-    Takes a list of raw jobs and returns only those that passed evaluation,
-    with the added 'reason' included.
-    """
+    """Filter raw jobs against Pradeep's match criteria via LLM."""
     passed_jobs = []
     total = len(jobs_list)
-    print(f"\n[Evaluator] Starting evaluation of {total} jobs using Groq LLM...")
-    
+    print(f"\n[Evaluator] Evaluating {total} jobs via OpenRouter → Groq fallback...")
+
     for idx, job in enumerate(jobs_list):
-        print(f"Evaluating {idx+1}/{total} - {job.get('title')} at {job.get('company')}...")
+        title   = job.get('title', 'N/A')
+        company = job.get('company', 'N/A')
+        print(f"  [{idx+1}/{total}] {title} @ {company}")
         eval_res = evaluate_job(job)
         if eval_res.is_match:
             job['eval_reason'] = eval_res.reason
             passed_jobs.append(job)
-            
-    print(f"[Evaluator] Finished! {len(passed_jobs)} jobs matched the criteria.")
+            print(f"    ✅ MATCH — {eval_res.reason}")
+        else:
+            print(f"    ❌ Skip — {eval_res.reason}")
+
+    print(f"\n[Evaluator] Done! {len(passed_jobs)}/{total} jobs matched.")
     return passed_jobs

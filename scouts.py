@@ -12,12 +12,13 @@ def get_jobspy_jobs(query="Qlik Developer", location="Remote", limit=20):
     print(f"[Scout] Searching {query} on major boards via jobspy...")
     try:
         jobs = scrape_jobs(
-            site_name=["linkedin", "indeed", "glassdoor", "zip_recruiter"],
+            site_name=["linkedin"],
             search_term=query,
             location=location,
             results_wanted=limit,
             hours_old=24,  # Only jobs posted in the last 24h
             country_linkedin="worldwide",
+            country_indeed="usa",
             linkedin_fetch_description=True
         )
         if jobs is not None and not jobs.empty:
@@ -50,7 +51,7 @@ def get_remotive_jobs(query="qlik"):
                             "title": j.get("title"),
                             "company": j.get("company_name"),
                             "location": "Remote Anywhere",
-                            "job_url": j.get("url"),
+                            "url": j.get("url"),
                             "description": j.get("description")
                         })
     except Exception as e:
@@ -60,7 +61,6 @@ def get_remotive_jobs(query="qlik"):
 def get_upwork_jobs(query="qlik"):
     """
     Scrape Upwork RSS feed over recent jobs.
-    Note: Upwork RSS might need specific tokens depending on access, but public RSS often works well.
     """
     print(f"[Scout] Searching Upwork RSS for {query}...")
     url = f"https://www.upwork.com/ab/feed/jobs/rss?q={query}&sort=recency"
@@ -81,33 +81,52 @@ def get_upwork_jobs(query="qlik"):
 
 def gather_all_jobs():
     """
-    Combine all job collection into a standardized list.
+    Comprehensive job collection across all of Pradeep's target roles.
+    Searches for Remote / Work-From-Anywhere / Visa Sponsorship roles matching his skills:
+    Qlik Sense, BI Development, Analytics Engineering, Data Engineering, dbt, Power BI.
+    All results are deduplicated by URL.
     """
     all_jobs = []
-    
-    # jobspy is a DataFrame conversion, make sure it matches structure
-    js_jobs = get_jobspy_jobs("Qlik", "Remote", 20)
-    for j in js_jobs:
-        all_jobs.append({
-            "title": j.get("title", "Unknown Title"),
-            "company": j.get("company", "Unknown Company"),
-            "location": j.get("location", "Remote"),
-            "url": j.get("job_url", ""),
-            "description": j.get("description", ""),
-            "source": "JobSpy"
-        })
-        
-    rm_jobs = get_remotive_jobs("qlik")
-    for j in rm_jobs:
-        j["source"] = "Remotive"
-        all_jobs.append(j)
-        
-    uw_jobs = get_upwork_jobs("qlik")
-    for j in uw_jobs:
-        j["source"] = "Upwork"
-        # standardize url key
-        j["url"] = j.pop("job_url", "")
-        all_jobs.append(j)
+    seen_urls = set()
+
+    # ── LinkedIn/JobSpy Searches ─────────────────────────────────────────────
+    # Ordered by specificity: Qlik-specific first, then broader BI/Data roles
+    jobspy_queries = [
+        # Core Qlik roles
+        "Qlik Sense Developer Remote",
+        "QlikView Developer Remote",
+        "Qlik Developer Remote",
+        # BI Engineering
+        "Business Intelligence Engineer Remote",
+        "BI Developer Remote",
+        "Senior BI Developer Remote",
+        # Analytics Engineering (dbt, SQL pipelines)
+        "Analytics Engineer Remote",
+        "Senior Analytics Engineer Remote",
+        # Data Engineering (Databricks, dbt, SQL)
+        "Data Engineer Databricks Remote",
+        # Power BI (migration target mentioned in CV)
+        "Power BI Developer Remote",
+    ]
+
+    for query in jobspy_queries:
+        js_jobs = get_jobspy_jobs(query, "Remote", 10)
+        for j in js_jobs:
+            url = j.get("job_url", "")
+            if url and url not in seen_urls:
+                seen_urls.add(url)
+                all_jobs.append({
+                    "title": j.get("title", "Unknown Title"),
+                    "company": j.get("company", "Unknown Company"),
+                    "location": j.get("location", "Remote"),
+                    "url": url,
+                    "description": j.get("description", ""),
+                    "source": f"LinkedIn ({query})"
+                })
+            j["source"] = "Upwork"
+            # standardize url key
+            j["url"] = url
+            all_jobs.append(j)
         
     return all_jobs
 
