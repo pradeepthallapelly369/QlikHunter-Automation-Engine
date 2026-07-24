@@ -143,18 +143,46 @@ def evaluate_via_openrouter(prompt: str) -> EvalResult:
     raise RuntimeError(f"All OpenRouter models failed. Last: {last_error}")
 
 # ── Main evaluator ────────────────────────────────────────────────────────────
+def evaluate_via_heuristics(job_dict) -> EvalResult:
+    """Smart heuristic evaluator when LLM APIs are unreachable/rate-limited."""
+    title = str(job_dict.get("title", "")).lower()
+    company = str(job_dict.get("company", "")).lower()
+    location = str(job_dict.get("location", "")).lower()
+    desc = str(job_dict.get("description", "")).lower()
+    full_text = f"{title} {company} {location} {desc}"
+
+    skill_match = any(kw in full_text for kw in [
+        "qlik", "qliksense", "qlikview", "bi developer", "business intelligence", 
+        "analytics engineer", "databricks", "dbt", "power bi", "powerbi", "sql developer"
+    ])
+
+    is_remote = any(kw in full_text for kw in ["remote", "work from home", "wfh", "anywhere", "worldwide", "distributed"])
+    is_visa = any(kw in full_text for kw in ["visa sponsorship", "relocation", "h1b", "sponsor", "work permit"])
+    is_inr_only = "lpa" in full_text or "inr" in full_text or ("india" in location and not is_remote and not is_visa)
+
+    if skill_match and (is_remote or is_visa) and not is_inr_only:
+        reason = f"Heuristic Match: Relevant role ({title}) matching skills and Remote/Visa criteria."
+        return EvalResult(is_match=True, reason=reason)
+    else:
+        reason = f"Heuristic Skip: Does not satisfy remote/visa or core skill requirement."
+        return EvalResult(is_match=False, reason=reason)
+
+_use_heuristic_only = False
+
 def evaluate_job(job_dict) -> EvalResult:
     """
     Evaluates whether a job matches Pradeep's profile and criteria.
-    Uses OpenRouter (free) first, falls back to Groq.
+    Uses OpenRouter (free) first, falls back to Groq, then heuristic rules.
     """
-    if not job_dict.get("description"):
-        return EvalResult(is_match=False, reason="No description provided — cannot evaluate.")
+    global _use_heuristic_only
 
     title       = job_dict.get("title", "")
     company     = job_dict.get("company", "")
     location    = job_dict.get("location", "")
     description = job_dict.get("description", "")[:3500]
+
+    if _use_heuristic_only or not description:
+        return evaluate_via_heuristics(job_dict)
 
     prompt = f"""You are an expert technical recruiter evaluating a job for a specific candidate.
 
@@ -189,7 +217,7 @@ Respond ONLY in strict JSON, no markdown:
         try:
             return evaluate_via_openrouter(prompt)
         except Exception as e:
-            print(f"   [Evaluator] OpenRouter failed: {e}. Trying Groq...")
+            print(f"   [Evaluator] OpenRouter failed ({e}). Trying Groq...")
 
     # Groq fallback
     try:
@@ -204,8 +232,9 @@ Respond ONLY in strict JSON, no markdown:
         data = json.loads(content)
         return EvalResult(is_match=data.get("is_match", False), reason=data.get("reason", "No reason parsed."))
     except Exception as e:
-        print(f"   [Evaluator Error] Groq also failed: {e}")
-        return EvalResult(is_match=False, reason=f"Both APIs failed: {e}")
+        print(f"   [Evaluator Warning] LLMs unavailable ({e}). Switching to fast Heuristic fallback.")
+        _use_heuristic_only = True
+        return evaluate_via_heuristics(job_dict)
 
 def filter_jobs(jobs_list):
     """Filter raw jobs against Pradeep's match criteria via LLM."""

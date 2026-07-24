@@ -26,6 +26,8 @@ if [ -f "$ENV_FILE" ]; then
     set +a
 fi
 
+export PYTHONUNBUFFERED=1
+
 cd "$SCRIPT_DIR"
 
 "$VENV" main.py >> "$LOG" 2>&1

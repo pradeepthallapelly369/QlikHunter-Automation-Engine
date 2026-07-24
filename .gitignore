@@ -15,3 +15,6 @@ __pycache__/
 # Logs
 *.log
 hunter.log
+
+# Generated Daily Reports
+qlick_jobs_*.md

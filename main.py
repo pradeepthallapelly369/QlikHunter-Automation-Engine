@@ -16,24 +16,19 @@ def run_agent():
     # 1. Scout for raw jobs
     raw_jobs = gather_all_jobs()
     if not raw_jobs:
-        print("[Main] No jobs found from any source today. Exiting.")
+        print("[Main] No raw jobs found today. Sending daily report for 0 matches.")
+        notify_all([])
         return
         
     # 2. Evaluate against criteria (Visa / Remote / Currency)
     matched_jobs = filter_jobs(raw_jobs)
     
-    # 3. Deliver notifications
-    if matched_jobs:
-        notify_all(matched_jobs)
-    else:
-        print("[Main] Zero jobs passed the strict requirements today.")
+    # 3. Always deliver notifications so daily emails are guaranteed
+    notify_all(matched_jobs)
 
 if __name__ == "__main__":
-    # Standard safeguard
-    if not os.environ.get("GROQ_API_KEY"):
-        print("[FATAL] GROQ_API_KEY is not set. Job evaluation cannot proceed.")
-        print("Please copy .env.example to .env and fill in your keys.")
-        exit(1)
+    if not os.environ.get("GROQ_API_KEY") and not os.environ.get("OPENROUTER_API_KEY"):
+        print("[Warning] Neither GROQ_API_KEY nor OPENROUTER_API_KEY found. Proceeding with heuristic evaluator.")
         
     run_agent()
     print("=" * 40)
