@@ -151,20 +151,26 @@ def evaluate_via_heuristics(job_dict) -> EvalResult:
     desc = str(job_dict.get("description", "")).lower()
     full_text = f"{title} {company} {location} {desc}"
 
-    skill_match = any(kw in full_text for kw in [
-        "qlik", "qliksense", "qlikview", "bi developer", "business intelligence", 
-        "analytics engineer", "databricks", "dbt", "power bi", "powerbi", "sql developer"
-    ])
+    # MANDATORY: Job must mention Qlik in title, company, or description
+    qlik_match = any(kw in full_text for kw in ["qlik", "qliksense", "qlikview"])
+
+    if not qlik_match:
+        reason = f"Heuristic Skip: Role ({title}) does not require Qlik."
+        return EvalResult(is_match=False, reason=reason)
 
     is_remote = any(kw in full_text for kw in ["remote", "work from home", "wfh", "anywhere", "worldwide", "distributed"])
     is_visa = any(kw in full_text for kw in ["visa sponsorship", "relocation", "h1b", "sponsor", "work permit"])
-    is_inr_only = "lpa" in full_text or "inr" in full_text or ("india" in location and not is_remote and not is_visa)
+    is_inr_only = "lpa" in full_text or ("india" in location and not is_remote and not is_visa)
 
-    if skill_match and (is_remote or is_visa) and not is_inr_only:
-        reason = f"Heuristic Match: Relevant role ({title}) matching skills and Remote/Visa criteria."
+    if (is_remote or is_visa) and not is_inr_only:
+        reason = f"Heuristic Match: Qlik role ({title}) matching skills and Remote/Visa criteria."
+        return EvalResult(is_match=True, reason=reason)
+    elif is_remote or is_visa:
+        # If it's remote/visa Qlik job, match it
+        reason = f"Heuristic Match: Qlik role ({title}) with Remote/Visa opportunities."
         return EvalResult(is_match=True, reason=reason)
     else:
-        reason = f"Heuristic Skip: Does not satisfy remote/visa or core skill requirement."
+        reason = f"Heuristic Skip: Qlik role found but does not satisfy remote/visa location requirements."
         return EvalResult(is_match=False, reason=reason)
 
 _use_heuristic_only = False
@@ -181,10 +187,15 @@ def evaluate_job(job_dict) -> EvalResult:
     location    = job_dict.get("location", "")
     description = job_dict.get("description", "")[:3500]
 
+    # Pre-check: If Qlik is absent from text completely, skip fast
+    full_check_text = f"{title} {company} {description}".lower()
+    if not any(k in full_check_text for k in ["qlik", "qliksense", "qlikview"]):
+        return EvalResult(is_match=False, reason=f"Skip: Non-Qlik role ({title}).")
+
     if _use_heuristic_only or not description:
         return evaluate_via_heuristics(job_dict)
 
-    prompt = f"""You are an expert technical recruiter evaluating a job for a specific candidate.
+    prompt = f"""You are an expert technical recruiter evaluating a job for candidate Pradeep Thallapelly.
 
 CANDIDATE PROFILE:
 {CANDIDATE_PROFILE}
@@ -197,16 +208,17 @@ Description:
 {description}
 
 TASK:
-Evaluate if this job is a strong match for the candidate.
+Evaluate if this job is a strong match for Pradeep.
 
-A job PASSES if it meets at least one of:
-1. It is fully remote (work from home / work from anywhere / distributed team) AND pays in a foreign currency (USD/GBP/EUR/AUD/CAD). Reject if salary is India-local only (like "10-15 LPA" with no USD equivalent).
-2. It explicitly offers visa sponsorship or relocation assistance to another country.
+STRICT MANDATORY RULE:
+- The job MUST explicitly mention or require Qlik (Qlik Sense, QlikView, Qlik Cloud, QVD, NPrinting, Qlik Data Integration). REJECT generic Power BI, Tableau, Databricks, or DevOps jobs if Qlik is not included.
+
+A job PASSES if:
+1. It requires Qlik skills AND is fully remote (USD/GBP/EUR/AUD/CAD pay) OR explicitly offers visa sponsorship/relocation.
 
 A job FAILS if:
-- It requires on-site presence in an office (not India-based remote)
-- It only pays in INR / local Indian salary with no foreign currency option
-- The candidate's Qlik/BI/Analytics/Data skills are clearly not relevant
+- It does NOT require Qlik skills.
+- It is on-site only in India with local INR salary.
 
 Respond ONLY in strict JSON, no markdown:
 {{"is_match": true/false, "reason": "One clear sentence explaining the decision."}}

@@ -98,16 +98,18 @@ def gather_all_jobs():
     # ── LinkedIn/JobSpy Searches ─────────────────────────────────────────────
     jobspy_queries = [
         "Qlik Sense Developer",
-        "Qlik Developer Remote",
-        "Business Intelligence Engineer Remote",
-        "BI Developer Remote",
-        "Analytics Engineer Remote",
-        "Data Engineer Databricks Remote",
-        "Power BI Developer Remote",
+        "Qlik sense Developer",
+        "Qlik Cloud Developer",
+        "Qlik Developer",
+        "Qlik Sense Remote",
+        "Qlik Sense Data Architect",
+        "QlikView Developer",
+        "Qlik Specialist",
+        "Qlik BI Developer",
     ]
 
     for query in jobspy_queries:
-        js_jobs = get_jobspy_jobs(query, "Remote", 5)
+        js_jobs = get_jobspy_jobs(query, "Remote", 10)
         for j in js_jobs:
             url = j.get("job_url") or j.get("url") or ""
             if url and url not in seen_urls:
@@ -118,11 +120,11 @@ def gather_all_jobs():
                     "location": j.get("location", "Remote"),
                     "url": url,
                     "description": j.get("description", ""),
-                    "source": f"LinkedIn ({query})"
+                    "source": f"JobSpy ({query})"
                 })
 
     # ── Remotive API ──────────────────────────────────────────────────────────
-    for query in ["qlik", "bi developer", "analytics engineer", "databricks"]:
+    for query in ["qlik", "qlik sense"]:
         remotive_jobs = get_remotive_jobs(query)
         for j in remotive_jobs:
             url = j.get("url", "")
@@ -132,7 +134,7 @@ def gather_all_jobs():
                 all_jobs.append(j)
 
     # ── Upwork RSS ───────────────────────────────────────────────────────────
-    for query in ["qlik", "bi developer"]:
+    for query in ["qlik", "qliksense"]:
         upwork_jobs = get_upwork_jobs(query)
         for j in upwork_jobs:
             url = j.get("url") or j.get("job_url") or ""
