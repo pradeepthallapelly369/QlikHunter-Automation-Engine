@@ -6,7 +6,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![OpenRouter](https://img.shields.io/badge/OpenRouter-LLM%20Evaluation-7C3AED?style=for-the-badge)](https://openrouter.ai)
-[![SMTP](https://img.shields.io/badge/Alerts-HTML%20Email%20Digest-red?style=for-the-badge)](https://github.com/depradeep64/QlikHunter)
+[![SMTP](https://img.shields.io/badge/Alerts-HTML%20Email%20Digest-red?style=for-the-badge)](https://github.com/pradeepthallapelly369/QlikHunter-Automation-Engine)
 [![License](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE)
 
 </div>
@@ -65,31 +65,8 @@ flowchart TD
 ### 1. Clone & Configure
 
 ```bash
-git clone https://github.com/depradeep64/QlikHunter.git
+git clone https://github.com/pradeepthallapelly369/QlikHunter-Automation-Engine.git
 cd QlikHunter
-
-# Set up virtual environment
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-```
-
-### 2. Environment Variables (`.env`)
-
-Create a `.env` file in the root directory:
-
-```env
-OPENROUTER_API_KEY=sk-or-v1-...
-SENDER_EMAIL=your.email@gmail.com
-SENDER_PASSWORD=your_app_password
-RECEIVER_EMAIL=your.email@outlook.com
-```
-
-### 3. Run Pipeline
-
-```bash
-# Execute full scouting, evaluation, and alert cycle
-python main.py
 ```
 
 ---
@@ -100,4 +77,4 @@ python main.py
 *Senior BI Developer · Data Engineer · AI Technical Lead*  
 - 💼 **LinkedIn**: [linkedin.com/in/pradeep-thallapelly-890b17312](https://linkedin.com/in/pradeep-thallapelly-890b17312)  
 - 📧 **Email**: [pradeep.thallapelly369@outlook.com](mailto:pradeep.thallapelly369@outlook.com)  
-- 🐙 **GitHub**: [@depradeep64](https://github.com/depradeep64)
+- 🐙 **GitHub**: [@pradeepthallapelly369](https://github.com/pradeepthallapelly369)
