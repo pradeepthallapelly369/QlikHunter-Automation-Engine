@@ -62,11 +62,36 @@ flowchart TD
 
 ## 🛠️ Installation & Setup
 
-### 1. Clone & Configure
+### 1. Clone & Environment Configuration
 
 ```bash
+# Clone Repository
 git clone https://github.com/pradeepthallapelly369/QlikHunter-Automation-Engine.git
 cd QlikHunter
+
+# Create Virtual Environment & Install Dependencies
+python3 -m venv venv
+source venv/bin/activate
+# Note: Ensure openrouter, beautifulsoup4, requests, jinja2 are installed
+
+# Configure Credentials
+cp .env.example .env
+# Edit .env with your OPENROUTER_API_KEY and SMTP credentials
+```
+
+### 2. Execution Modes
+
+```bash
+# Run Instant Job Scouting & Email Dispatch
+python3 main.py
+
+# Run Daily Automated Cron Job
+chmod +x run_daily.sh
+./run_daily.sh
+
+# Launch Web Dashboard UI
+chmod +x launch_app.sh
+./launch_app.sh
 ```
 
 ---
@@ -74,7 +99,8 @@ cd QlikHunter
 ## 👤 Author
 
 **Pradeep Thallapelly**  
-*Senior BI Developer · Data Engineer · AI Technical Lead*  
+*Senior AI & Data Engineer / AI Technical Lead*  
 - 💼 **LinkedIn**: [linkedin.com/in/pradeep-thallapelly-890b17312](https://linkedin.com/in/pradeep-thallapelly-890b17312)  
 - 📧 **Email**: [pradeep.thallapelly369@outlook.com](mailto:pradeep.thallapelly369@outlook.com)  
 - 🐙 **GitHub**: [@pradeepthallapelly369](https://github.com/pradeepthallapelly369)
+
