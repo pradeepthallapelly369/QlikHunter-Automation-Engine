@@ -4,17 +4,17 @@ from dotenv import load_dotenv
 # Load env vars before importing others
 load_dotenv()
 
-from scouts import gather_all_jobs
+from scouts import gather_all_qlik_jobs
 from evaluator import filter_jobs
 from notifier import notify_all
 
 def run_agent():
     print("=" * 40)
-    print("🚀 Starting Qlik Hunter Agent")
+    print("🚀 Starting Qlik Hunter Agent (Enhanced)")
     print("=" * 40)
-    
-    # 1. Scout for raw jobs
-    raw_jobs = gather_all_jobs()
+
+    # 1. Scout for raw jobs from all sources
+    raw_jobs = gather_all_qlik_jobs()
     if not raw_jobs:
         print("[Main] No raw jobs found today. Sending daily report for 0 matches.")
         notify_all([])
