@@ -14,6 +14,7 @@ if ! lsof -i :$PORT > /dev/null 2>&1; then
     echo "🚀 Starting QlikHunter App Server..."
     cd "$SCRIPT_DIR"
     nohup "$VENV_PYTHON" app.py > /dev/null 2>&1 &
+    disown
     sleep 2
 fi
 
