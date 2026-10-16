@@ -20,3 +20,10 @@ hunter.log
 
 # Generated Daily Reports
 qlick_jobs_*.md
+
+# Local databases & history
+*.db
+*.sqlite
+
+# Backup files
+*_backup*.py

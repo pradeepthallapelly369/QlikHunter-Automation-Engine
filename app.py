@@ -61,6 +61,8 @@ def load_latest_report():
                         "url": "#",
                         "eval_reason": ""
                     }
+                elif current_job and line.startswith("- **Posted Date:**"):
+                    current_job["date_posted"] = line.replace("- **Posted Date:**", "").strip()
                 elif current_job and line.startswith("- **Location/Source:**"):
                     # - **Location/Source:** Remote (LinkedIn (Qlik Sense Developer))
                     val = line.replace("- **Location/Source:**", "").strip()

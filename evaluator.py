@@ -1,7 +1,10 @@
+from dotenv import load_dotenv
+load_dotenv()
 import os
 import json
 import requests
 from pydantic import BaseModel
+import db
 
 class EvalResult(BaseModel):
     is_match: bool
@@ -35,7 +38,6 @@ def get_free_openrouter_models():
                 pricing = m.get("pricing", {})
                 if str(pricing.get("prompt")) == "0" and str(pricing.get("completion")) == "0":
                     model_id = m.get("id", "")
-                    # Skip audio/image generation models
                     if any(x in model_id.lower() for x in ["lyria", "clip", "imagen", "flux"]):
                         continue
                     free_list.append(model_id)
@@ -70,15 +72,6 @@ Core Skills:
 - Databricks, dbt (modular modeling, schema tests, data quality checks)
 - ETL/ELT Pipeline Design, Incremental Loads, Data Transformations, Data Warehousing
 - Data Migration & Reconciliation (AI-assisted)
-- Git, GitHub, VS Code, JIRA, Confluence, Agile (Scrum/Kanban)
-- Stakeholder Management, BRD & FRS Documentation
-
-Certifications:
-- Qlik Sense Data Architect Qualification (2025)
-- Qlik Sense Business Analyst Qualification (2025)
-- Databricks Fundamentals
-- Generative AI Fundamentals
-- AI Agent Fundamentals
 
 Job Requirements (must meet AT LEAST ONE):
 1. Fully Remote (Work From Home / Work From Anywhere) — with pay in USD, GBP, EUR, AUD, CAD (NOT India-local INR salary only)
@@ -104,12 +97,12 @@ def evaluate_via_openrouter(prompt: str) -> EvalResult:
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
-        "HTTP-Referer": "https://github.com/santifer/career-ops",
+        "HTTP-Referer": "https://github.com/pradeepthallapelly369/QlikHunter",
         "X-Title": "QlikHunter",
     }
 
     last_error = None
-    for model in models_to_try:
+    for model in models_to_try[:6]:  # Try top 6 free models
         payload = {
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
@@ -129,8 +122,8 @@ def evaluate_via_openrouter(prompt: str) -> EvalResult:
                     if content:
                         parsed = json.loads(content)
                         return EvalResult(
-                            is_match=parsed.get("is_match", False),
-                            reason=parsed.get("reason", "No reason parsed.")
+                            is_match=bool(parsed.get("is_match", False)),
+                            reason=str(parsed.get("reason", "No reason parsed."))
                         )
             elif resp.status_code in (429, 503):
                 last_error = f"HTTP {resp.status_code} rate limit"
@@ -142,7 +135,7 @@ def evaluate_via_openrouter(prompt: str) -> EvalResult:
 
     raise RuntimeError(f"All OpenRouter models failed. Last: {last_error}")
 
-# ── Main evaluator ────────────────────────────────────────────────────────────
+# ── Heuristic Fallback ────────────────────────────────────────────────────────
 def evaluate_via_heuristics(job_dict) -> EvalResult:
     """Smart heuristic evaluator when LLM APIs are unreachable/rate-limited."""
     title = str(job_dict.get("title", "")).lower()
@@ -166,7 +159,6 @@ def evaluate_via_heuristics(job_dict) -> EvalResult:
         reason = f"Heuristic Match: Qlik role ({title}) matching skills and Remote/Visa criteria."
         return EvalResult(is_match=True, reason=reason)
     elif is_remote or is_visa:
-        # If it's remote/visa Qlik job, match it
         reason = f"Heuristic Match: Qlik role ({title}) with Remote/Visa opportunities."
         return EvalResult(is_match=True, reason=reason)
     else:
@@ -178,22 +170,34 @@ _use_heuristic_only = False
 def evaluate_job(job_dict) -> EvalResult:
     """
     Evaluates whether a job matches Pradeep's profile and criteria.
-    Uses OpenRouter (free) first, falls back to Groq, then heuristic rules.
+    Checks DB cache first, then OpenRouter (free), then Groq, then heuristics.
     """
     global _use_heuristic_only
 
-    title       = job_dict.get("title", "")
-    company     = job_dict.get("company", "")
-    location    = job_dict.get("location", "")
-    description = job_dict.get("description", "")[:3500]
+    job_id = job_dict.get("id") or db.generate_job_id(job_dict.get("title", ""), job_dict.get("company", ""), job_dict.get("url", ""))
+    
+    # 1. Check DB Cache
+    cached = db.get_job(job_id)
+    if cached and cached.get("eval_status") in ("matched", "skipped"):
+        is_m = (cached["eval_status"] == "matched")
+        return EvalResult(is_match=is_m, reason=cached["eval_reason"])
 
-    # Pre-check: If Qlik is absent from text completely, skip fast
-    full_check_text = f"{title} {company} {description}".lower()
+    title       = str(job_dict.get("title", "")).strip()
+    company     = str(job_dict.get("company", "")).strip()
+    location    = str(job_dict.get("location", "")).strip()
+    description = str(job_dict.get("description", ""))[:3500].strip()
+
+    # Pre-check: If Qlik is completely absent from text, skip immediately
+    full_check_text = f"{title} {company} {location} {description}".lower()
     if not any(k in full_check_text for k in ["qlik", "qliksense", "qlikview"]):
-        return EvalResult(is_match=False, reason=f"Skip: Non-Qlik role ({title}).")
+        res = EvalResult(is_match=False, reason=f"Skip: Non-Qlik role ({title}).")
+        db.update_job_eval(job_id, res.is_match, res.reason)
+        return res
 
     if _use_heuristic_only or not description:
-        return evaluate_via_heuristics(job_dict)
+        res = evaluate_via_heuristics(job_dict)
+        db.update_job_eval(job_id, res.is_match, res.reason)
+        return res
 
     prompt = f"""You are an expert technical recruiter evaluating a job for candidate Pradeep Thallapelly.
 
@@ -219,52 +223,71 @@ A job PASSES if:
 A job FAILS if:
 - It does NOT require Qlik skills.
 - It is on-site only in India with local INR salary.
+- It requires US Citizenship or active security clearance (e.g. Secret, TS/SCI) that an Indian candidate living in India cannot hold.
 
 Respond ONLY in strict JSON, no markdown:
 {{"is_match": true/false, "reason": "One clear sentence explaining the decision."}}
 """
 
+    eval_res = None
     # Try OpenRouter first
     if os.environ.get("OPENROUTER_API_KEY"):
         try:
-            return evaluate_via_openrouter(prompt)
+            eval_res = evaluate_via_openrouter(prompt)
         except Exception as e:
             print(f"   [Evaluator] OpenRouter failed ({e}). Trying Groq...")
 
     # Groq fallback
-    try:
-        client = get_groq_client()
-        response = client.chat.completions.create(
-            model="llama-3.1-8b-instant",
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.0,
-            response_format={"type": "json_object"}
-        )
-        content = response.choices[0].message.content
-        data = json.loads(content)
-        return EvalResult(is_match=data.get("is_match", False), reason=data.get("reason", "No reason parsed."))
-    except Exception as e:
-        print(f"   [Evaluator Warning] LLMs unavailable ({e}). Switching to fast Heuristic fallback.")
-        _use_heuristic_only = True
-        return evaluate_via_heuristics(job_dict)
+    if eval_res is None:
+        try:
+            client = get_groq_client()
+            response = client.chat.completions.create(
+                model="llama-3.1-8b-instant",
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.0,
+                response_format={"type": "json_object"}
+            )
+            content = response.choices[0].message.content
+            data = json.loads(content)
+            eval_res = EvalResult(is_match=bool(data.get("is_match", False)), reason=str(data.get("reason", "No reason parsed.")))
+        except Exception as e:
+            print(f"   [Evaluator Warning] LLMs unavailable ({e}). Switching to fast Heuristic fallback.")
+            _use_heuristic_only = True
+            eval_res = evaluate_via_heuristics(job_dict)
 
-def filter_jobs(jobs_list):
-    """Filter raw jobs against Pradeep's match criteria via LLM."""
-    passed_jobs = []
+    db.update_job_eval(job_id, eval_res.is_match, eval_res.reason)
+    return eval_res
+
+def filter_jobs(jobs_list, only_unnotified=True):
+    """
+    Evaluates raw jobs against Pradeep's match criteria.
+    If only_unnotified is True, returns ONLY newly discovered matches that have not
+    yet been alerted to the user in a previous daily report.
+    """
     total = len(jobs_list)
-    print(f"\n[Evaluator] Evaluating {total} jobs via OpenRouter → Groq fallback...")
+    print(f"\n[Evaluator] Evaluating {total} jobs (DB Cache + LLM fallback)...")
+
+    new_matches = []
+    already_notified_count = 0
 
     for idx, job in enumerate(jobs_list):
-        title   = job.get('title', 'N/A')
-        company = job.get('company', 'N/A')
-        print(f"  [{idx+1}/{total}] {title} @ {company}")
-        eval_res = evaluate_job(job)
-        if eval_res.is_match:
-            job['eval_reason'] = eval_res.reason
-            passed_jobs.append(job)
-            print(f"    ✅ MATCH — {eval_res.reason}")
-        else:
-            print(f"    ❌ Skip — {eval_res.reason}")
+        job_id = job.get("id") or db.generate_job_id(job.get("title", ""), job.get("company", ""), job.get("url", ""))
+        job["id"] = job_id
+        
+        # Check if already notified in a prior daily email
+        if only_unnotified and db.is_job_notified(job_id):
+            already_notified_count += 1
+            continue
 
-    print(f"\n[Evaluator] Done! {len(passed_jobs)}/{total} jobs matched.")
-    return passed_jobs
+        eval_res = evaluate_job(job)
+        job['eval_reason'] = eval_res.reason
+
+        if eval_res.is_match:
+            new_matches.append(job)
+            print(f"  [{idx+1}/{total}] ✅ NEW MATCH: {job.get('title')} @ {job.get('company')} — {eval_res.reason}")
+        else:
+            # Only print skip details if evaluated
+            pass
+
+    print(f"\n[Evaluator] Summary: {len(new_matches)} new matching jobs found today ({already_notified_count} previous matches deduplicated).")
+    return new_matches
