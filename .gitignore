@@ -27,3 +27,6 @@ qlick_jobs_*.md
 
 # Backup files
 *_backup*.py
+venv
+.venv
+*.sqlite*
